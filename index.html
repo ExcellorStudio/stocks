@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Signal desk — stock analysis dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+  :root{
+    --bg:#111315; --panel:#1a1d21; --panel-2:#202327; --border:#2a2d31;
+    --text:#eae8e1; --text-dim:#8b8d92; --text-faint:#5b5d61;
+    --teal:#5dcaa5; --teal-bg:#12241d; --teal-text:#7fe0bd;
+    --coral:#f0997b; --coral-bg:#2a1a13; --coral-text:#f5b295;
+    --amber:#ef9f27; --amber-bg:#291d0c; --amber-text:#f5b959;
+    --mono:'IBM Plex Mono',monospace; --display:'Space Grotesk',sans-serif;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  body{
+    background:var(--bg); color:var(--text); font-family:var(--mono);
+    min-height:100vh; display:flex;
+  }
+  ::selection{background:var(--teal); color:#0b1210;}
+
+  /* Sidebar */
+  #sidebar{
+    width:220px; flex-shrink:0; background:var(--panel); border-right:1px solid var(--border);
+    padding:24px 16px; display:flex; flex-direction:column; gap:4px;
+  }
+  #sidebar h1{
+    font-family:var(--display); font-size:15px; font-weight:600; letter-spacing:0.02em;
+    color:var(--text); margin-bottom:2px; padding:0 8px;
+  }
+  #sidebar .tag{font-size:11px; color:var(--text-faint); padding:0 8px; margin-bottom:24px;}
+  .ticker-btn{
+    text-align:left; background:none; border:none; color:var(--text-dim); font-family:var(--mono);
+    font-size:13px; padding:10px 8px; border-radius:6px; cursor:pointer; display:flex;
+    justify-content:space-between; align-items:center; transition:background .15s;
+  }
+  .ticker-btn:hover{background:var(--panel-2); color:var(--text);}
+  .ticker-btn.active{background:var(--panel-2); color:var(--text); border-left:2px solid var(--teal); padding-left:6px;}
+  .ticker-btn .sym{font-weight:600;}
+  .dot{width:6px; height:6px; border-radius:50%; flex-shrink:0;}
+  .dot.bullish{background:var(--teal);} .dot.caution{background:var(--coral);} .dot.mixed{background:var(--amber);}
+
+  /* Main */
+  #main{flex:1; padding:32px 40px; max-width:900px;}
+  .head-row{display:flex; justify-content:space-between; align-items:baseline; margin-bottom:4px; flex-wrap:wrap; gap:8px;}
+  .company{font-family:var(--display); font-size:22px; font-weight:600;}
+  .sym-badge{font-size:12px; color:var(--text-faint); border:1px solid var(--border); padding:2px 8px; border-radius:4px; margin-left:8px;}
+  .updated{font-size:11px; color:var(--text-faint);}
+  .subtitle{color:var(--text-dim); font-size:13px; margin-bottom:28px;}
+
+  .metric-grid{display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin-bottom:24px;}
+  .metric{background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:14px 16px;}
+  .metric .label{font-size:11px; color:var(--text-faint); text-transform:uppercase; letter-spacing:0.04em; margin-bottom:6px;}
+  .metric .value{font-family:var(--display); font-size:21px; font-weight:600;}
+  .metric .sub{font-size:11px; color:var(--text-dim); margin-top:4px;}
+  .up{color:var(--teal);} .down{color:var(--coral);}
+
+  .section-label{font-size:11px; text-transform:uppercase; letter-spacing:0.06em; color:var(--text-faint); margin:28px 0 10px;}
+  .tier-row{
+    display:flex; align-items:flex-start; gap:12px; background:var(--panel); border:1px solid var(--border);
+    border-radius:8px; padding:12px 16px; margin-bottom:8px;
+  }
+  .badge{font-size:11px; font-weight:600; padding:3px 9px; border-radius:4px; min-width:64px; text-align:center; flex-shrink:0; margin-top:1px;}
+  .badge.bullish{background:var(--teal-bg); color:var(--teal-text);}
+  .badge.caution{background:var(--coral-bg); color:var(--coral-text);}
+  .badge.mixed{background:var(--amber-bg); color:var(--amber-text);}
+  .tier-title{font-size:13px; font-weight:600; color:var(--text); margin-bottom:2px;}
+  .tier-note{font-size:12px; color:var(--text-dim); line-height:1.5;}
+
+  .two-col{display:grid; grid-template-columns:1fr 1fr; gap:24px; margin-top:24px;}
+  @media (max-width:640px){.two-col{grid-template-columns:1fr;}}
+
+  .legend{display:flex; gap:16px; font-size:11px; color:var(--text-dim); margin-bottom:8px;}
+  .legend span{display:flex; align-items:center; gap:5px;}
+  .sw{width:9px; height:9px; border-radius:2px;}
+
+  table{width:100%; border-collapse:collapse; font-size:12px;}
+  th{text-align:left; color:var(--text-faint); font-weight:500; padding:6px 8px; border-bottom:1px solid var(--border); text-transform:uppercase; font-size:10px; letter-spacing:0.04em;}
+  td{padding:8px; border-bottom:1px solid var(--border); color:var(--text-dim);}
+  td.strong{color:var(--text); font-weight:600;}
+
+  .notes{background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:16px 18px; font-size:13px; line-height:1.7; color:var(--text-dim); margin-top:24px;}
+  .notes strong{color:var(--text);}
+
+  footer{margin-top:40px; padding-top:16px; border-top:1px solid var(--border); font-size:11px; color:var(--text-faint); line-height:1.6;}
+
+  @media (max-width:800px){
+    body{flex-direction:column;}
+    #sidebar{width:100%; flex-direction:row; overflow-x:auto; padding:16px; gap:8px; align-items:center;}
+    #sidebar h1,#sidebar .tag{display:none;}
+    #main{padding:24px 20px;}
+  }
+</style>
+</head>
+<body>
+
+<nav id="sidebar">
+  <h1>Signal desk</h1>
+  <p class="tag">Stock analysis dashboard</p>
+  <div id="tickerList"></div>
+</nav>
+
+<main id="main"></main>
+
+<script>
+/* ============================================================
+   DATA — add one object per ticker to this array.
+   status field on each tier: "bullish" | "caution" | "mixed"
+   ============================================================ */
+const STOCKS = [
+  {
+    ticker: "META",
+    company: "Meta Platforms",
+    updated: "Jul 13, 2026",
+    price: 669.21,
+    changePct: 5.97,
+    week52: [520.26, 796.25],
+    earningsDate: "Jul 29, 2026",
+    earningsTiming: "After close",
+    daysToEarnings: 16,
+    analystTarget: 825,
+    analystUpside: 23,
+    lastEarningsMove: -8.6,
+    lastEarningsNote: "EPS beat +57% vs consensus, revenue beat — stock still fell on capex/guidance concerns",
+    tiers: [
+      { tier: 1, label: "Momentum & volume", status: "bullish", note: "+15% over the week, confirmed by 40M+ volume vs 24M average" },
+      { tier: 1, label: "Estimate revisions", status: "mixed", note: "Consensus still buy-rated, but some price targets trimmed on capex concerns" },
+      { tier: 2, label: "Relative strength", status: "bullish", note: "Move driven by company-specific AI chip news, not a sector-wide rally" },
+      { tier: 3, label: "Capex overhang", status: "caution", note: "2026 capex guided to $115–135B, up ~73% year over year" }
+    ],
+    analysts: { buy: 58, hold: 6, sell: 0 },
+    earningsHistory: [
+      { date: "Apr 29, 2026", epsSurprise: "+57%", revSurprise: "+1.4%", reaction: "-8.6%" }
+    ],
+    notes: "Technicals and relative strength are bullish and volume-confirmed. Analyst view is bullish but softening on magnitude. The capex debate plus a report inside the next 3 weeks are the key gap-risk flags — last quarter beat cleanly on EPS and still dropped 8.6% on guidance."
+  }
+];
+
+let activeTicker = STOCKS[0].ticker;
+
+function overallDot(stock){
+  const statuses = stock.tiers.map(t => t.status);
+  if(statuses.includes("caution") && statuses.includes("bullish")) return "mixed";
+  if(statuses.includes("caution")) return "caution";
+  if(statuses.every(s => s === "bullish")) return "bullish";
+  return "mixed";
+}
+
+function renderSidebar(){
+  const list = document.getElementById("tickerList");
+  list.innerHTML = "";
+  STOCKS.forEach(s => {
+    const btn = document.createElement("button");
+    btn.className = "ticker-btn" + (s.ticker === activeTicker ? " active" : "");
+    btn.innerHTML = `<span class="sym">${s.ticker}</span><span class="dot ${overallDot(s)}"></span>`;
+    btn.onclick = () => { activeTicker = s.ticker; renderSidebar(); renderMain(); };
+    list.appendChild(btn);
+  });
+}
+
+function fmtPct(v){
+  const sign = v >= 0 ? "+" : "";
+  return `${sign}${v.toFixed(1)}%`;
+}
+
+function renderMain(){
+  const s = STOCKS.find(x => x.ticker === activeTicker);
+  const main = document.getElementById("main");
+
+  main.innerHTML = `
+    <div class="head-row">
+      <div><span class="company">${s.company}</span><span class="sym-badge">${s.ticker}</span></div>
+      <span class="updated">updated ${s.updated}</span>
+    </div>
+    <p class="subtitle">52-week range $${s.week52[0].toFixed(2)} – $${s.week52[1].toFixed(2)}</p>
+
+    <div class="metric-grid">
+      <div class="metric">
+        <div class="label">Price</div>
+        <div class="value">$${s.price.toFixed(2)}</div>
+        <div class="sub ${s.changePct >= 0 ? 'up' : 'down'}">${fmtPct(s.changePct)} last session</div>
+      </div>
+      <div class="metric">
+        <div class="label">Next earnings</div>
+        <div class="value">${s.daysToEarnings}d</div>
+        <div class="sub">${s.earningsDate}, ${s.earningsTiming}</div>
+      </div>
+      <div class="metric">
+        <div class="label">Analyst target</div>
+        <div class="value">$${s.analystTarget}</div>
+        <div class="sub">median, ${fmtPct(s.analystUpside)} implied</div>
+      </div>
+      <div class="metric">
+        <div class="label">Last earnings move</div>
+        <div class="value ${s.lastEarningsMove >= 0 ? 'up' : 'down'}">${fmtPct(s.lastEarningsMove)}</div>
+        <div class="sub">${s.lastEarningsNote}</div>
+      </div>
+    </div>
+
+    <div class="section-label">Signal tiers</div>
+    <div id="tierRows"></div>
+
+    <div class="two-col">
+      <div>
+        <div class="section-label">Analyst ratings</div>
+        <div class="legend">
+          <span><span class="sw" style="background:#5dcaa5"></span>Buy ${s.analysts.buy}</span>
+          <span><span class="sw" style="background:#ef9f27"></span>Hold ${s.analysts.hold}</span>
+          <span><span class="sw" style="background:#f0997b"></span>Sell ${s.analysts.sell}</span>
+        </div>
+        <div style="position:relative;width:100%;height:70px">
+          <canvas id="analystChart" role="img" aria-label="Analyst ratings: ${s.analysts.buy} buy, ${s.analysts.hold} hold, ${s.analysts.sell} sell">${s.analysts.buy} buy, ${s.analysts.hold} hold, ${s.analysts.sell} sell</canvas>
+        </div>
+      </div>
+      <div>
+        <div class="section-label">Earnings history</div>
+        <table>
+          <tr><th>Date</th><th>EPS surprise</th><th>Rev surprise</th><th>Reaction</th></tr>
+          ${s.earningsHistory.map(e => `<tr><td>${e.date}</td><td class="strong">${e.epsSurprise}</td><td>${e.revSurprise}</td><td class="strong ${e.reaction.startsWith('-') ? 'down' : 'up'}">${e.reaction}</td></tr>`).join("")}
+        </table>
+      </div>
+    </div>
+
+    <div class="notes"><strong>Synthesis —</strong> ${s.notes}</div>
+
+    <footer>
+      Manually curated analysis, not live market data. Not financial advice — for personal reference only.
+    </footer>
+  `;
+
+  const tierRows = document.getElementById("tierRows");
+  s.tiers.forEach(t => {
+    const row = document.createElement("div");
+    row.className = "tier-row";
+    row.innerHTML = `
+      <span class="badge ${t.status}">${t.status}</span>
+      <div>
+        <div class="tier-title">Tier ${t.tier} — ${t.label}</div>
+        <div class="tier-note">${t.note}</div>
+      </div>`;
+    tierRows.appendChild(row);
+  });
+
+  new Chart(document.getElementById("analystChart"), {
+    type: "bar",
+    data: {
+      labels: ["Ratings"],
+      datasets: [
+        { label: "Buy", data: [s.analysts.buy], backgroundColor: "#5dcaa5", borderRadius: 4 },
+        { label: "Hold", data: [s.analysts.hold], backgroundColor: "#ef9f27", borderRadius: 4 },
+        { label: "Sell", data: [s.analysts.sell], backgroundColor: "#f0997b", borderRadius: 4 }
+      ]
+    },
+    options: {
+      indexAxis: "y", responsive: true, maintainAspectRatio: false,
+      scales: { x: { stacked: true, display: false }, y: { stacked: true, display: false } },
+      plugins: { legend: { display: false } }
+    }
+  });
+}
+
+renderSidebar();
+renderMain();
+</script>
+</body>
+</html>
